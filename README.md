@@ -1,123 +1,103 @@
-# ESP32-Based DC Motor Control and Monitoring System
+# ESP32 DC Motor Control & Monitoring
 
-**Embedded Systems · Feedback Control · PCB Design · ESP-IDF · C# WinForms**
+**Speed and position control · Relay-feedback PID auto-tuning · Custom PCB · C# WinForms**
 
-An academic **team project (4 members)** developed for the *Computer-Based Measurement and Control* course at Ho Chi Minh City University of Technology (HCMUT), Vietnam, in 2026.
+This four-person project combines a custom controller board with a Windows application for testing a DC motor. The ESP32 reads the encoder and controls the motor locally. From the desktop, an operator can set a target speed or angle, change direction, adjust PID gains, and plot measured speed over Wi-Fi.
 
-This prototype integrates an ESP32 controller, an encoder-equipped DC motor, an L298N motor driver, and a C# Windows Forms desktop application. It demonstrates closed-loop motor speed control with PID and encoder feedback, PWM-based actuation, and monitoring/control communication over Wi-Fi using HTTP.
+**My contribution** — I designed the circuit schematic and PCB layout in Altium Designer, prepared the technical documentation, and participated in system integration and review. The firmware, control algorithms, and desktop application were team efforts.
 
-> **My role:** Circuit schematic and PCB design using Altium Designer, and preparation of technical documentation. The complete system was developed as a team project.
+[Control firmware](firmware/esp32-dif/main/BTL_DLMT_main.c) · [Altium files](hardware/altium/) · [Windows application](software/csharp-winforms/) · [PID tuning](#pid-tuning)
 
-## 1. System Architecture
+## Prototype and measured response
 
-<p align="center">
-  <img src="images/system-architecture.jpg" alt="ESP32-based closed-loop DC motor control system architecture" width="650">
-</p>
-<p align="center"><em>Figure 1. System architecture of the ESP32 motor control prototype.</em></p>
+![Physical DC motor test rig and the WinForms speed trace for a 200 RPM command](images/speed-response-200-rpm.png)
 
-The desktop application provides operator inputs such as speed setpoints and PID parameters. The ESP32 processes these inputs, reads encoder feedback, and drives the motor through the L298N using PWM and direction signals. Encoder feedback closes the speed-control loop.
+*The blue trace shows measured speed. In this run, the motor briefly exceeded the 200 RPM setpoint before returning close to it. The screenshot shows a single run. A comparison of manual and automatic tuning would require separate trials under the same load.*
 
-## 2. Main Features
+## System architecture
 
-- ESP32-based closed-loop DC motor speed control using encoder feedback and PID.
-- PWM and direction control through an L298N motor driver.
-- Wi-Fi/HTTP communication between the ESP32 and a C# Windows Forms application.
-- Desktop interface for motor control and monitoring.
-- Circuit schematic and PCB layout designed using Altium Designer.
-
-**Implementation note:** The documented prototype uses manually adjusted PID parameters. Automatic PID tuning should not be considered a completed feature of this version.
-
-## 3. Hardware Design
-
-### Circuit schematic
-
-![Circuit schematic designed in Altium Designer](images/Schematic.png)
-
-*Figure 2. Circuit schematic.*
-
-### PCB visualization
-
-![PCB design visualization](images/PCB%20Visualization.png)
-
-*Figure 3. PCB visualization from the Altium design. This image does not by itself demonstrate a fabricated physical PCB.*
-
-Editable Altium project files are provided in [`hardware/altium/`](hardware/altium/).
-
-## 4. Firmware and Desktop Application
-
-### ESP32 firmware
-
-The ESP32 firmware is written in **C using ESP-IDF**. It handles motor-control logic, encoder feedback, PWM output, and communication with the desktop interface.
-
-Source: [`firmware/esp32-idf/`](firmware/esp32-idf/)
-
-### C# Windows Forms interface
-
-The desktop application provides a user interface for motor operation and monitoring through the project's Wi-Fi/HTTP connection.
-
-![C# Windows Forms application](images/Winform.png)
-
-*Figure 4. Windows Forms control and monitoring interface.*
-
-Source: [`software/csharp-winforms/`](software/csharp-winforms/)
-
-## 5. Technologies
-
-| Category | Tools / Components |
-| --- | --- |
-| Microcontroller | ESP32 |
-| Firmware | C, ESP-IDF |
-| Motor control | PID, PWM, encoder feedback |
-| Motor driver | L298N |
-| Communication | Wi-Fi, HTTP |
-| Desktop application | C#, Windows Forms |
-| Schematic and PCB design | Altium Designer |
-
-## 6. Repository Structure
-
-```text
-esp32-dc-motor-pid-control/
-├── README.md
-├── hardware/
-│   └── altium/              # Schematic, PCB, and Altium project
-├── firmware/
-│   └── esp32-idf/           # ESP32 firmware source and configuration
-├── software/
-│   └── csharp-winforms/     # Visual Studio solution and C# source
-└── images/
-    ├── system-architecture.jpg
-    ├── Schematic.png
-    ├── PCB Visualization.png
-    └── Winform.png
+```mermaid
+flowchart TD
+    UI["C# WinForms"] -->|"Setpoints, gains, Auto Tune"| MCU["ESP32 · ESP-IDF"]
+    MCU -->|"Speed and PID gains"| UI
+    MCU -->|"PWM and direction"| DRV["L298N motor driver"]
+    DRV -->|"Motor voltage"| MOT["DC motor"]
+    MOT -->|"Shaft rotation"| ENC["Optical encoder"]
+    ENC -->|"Feedback pulses"| MCU
 ```
 
-*The original course report is intentionally not included in this repository.*
+The desktop application exchanges HTTP requests and responses with the ESP32 over Wi-Fi. The firmware runs the feedback loop locally, so each control update can use encoder measurements without waiting for a desktop request.
 
-## 7. My Contributions
+| Mode | Operator input | Firmware behavior |
+| --- | --- | --- |
+| Speed control | Target RPM and direction | Filters the measured speed with an IIR filter and adjusts PWM using a PID controller. |
+| Position control | Target angle in degrees | Uses encoder feedback and a separate set of gains to drive the shaft toward the requested angle. |
+| Speed auto-tuning | Target RPM and **Auto Tune** command | Excites the motor with alternating PWM levels, measures the response, and calculates speed-loop gains. |
 
-As a member of the four-person project team, I contributed primarily to:
+The speed controller limits the integral term and resets its accumulated error and previous error when the commanded direction reverses.
 
-- Designing the **circuit schematic** using Altium Designer.
-- Developing the **PCB layout** and preparing the PCB design visualization.
-- Preparing and consolidating **technical documentation** for the project.
-- Participating in the team's system integration and project review activities.
+## PID tuning
 
-The ESP32 firmware, PID-control implementation, communication features, and C# desktop application represent the broader team's work; this repository is not presented as a solo implementation.
+The speed loop supports **manual gain entry** and **automatic gain estimation**. In manual mode, the operator enters the proportional, integral, and derivative gains in WinForms. For automatic tuning, the ESP32 runs a relay-feedback experiment and applies the Ziegler–Nichols rules. The position loop uses separate gains.
 
-## 8. Opening the Project
+1. WinForms sends an HTTP request to `/autotune`.
+2. The ESP32 switches the PWM command above and below a baseline as measured speed crosses the setpoint.
+3. The firmware estimates the oscillation amplitude from half the peak-to-peak speed variation. It averages four periods measured between five successive upward crossings.
+4. The ESP32 computes the gains. WinForms reads them through `/get_kp`, `/get_ki`, and `/get_kd` and displays them for review.
 
-1. **Hardware:** Open the Altium project under `hardware/altium/` and verify that the schematic and PCB documents referenced by the project are present.
-2. **Firmware:** Open `firmware/esp32-idf/` with a compatible ESP-IDF installation. Review local network settings and hardware pin assignments before building or flashing.
-3. **Desktop software:** Open the Visual Studio solution under `software/csharp-winforms/` and configure the ESP32 endpoint for the local network.
+<details>
+<summary><strong>Gain equations and implementation details</strong></summary>
 
-Running the complete prototype requires compatible physical hardware and the appropriate local software environment. The repository is intended as a source-code and design portfolio rather than a one-click executable demo.
+For a PWM step of magnitude $d$ around the baseline and a measured speed oscillation amplitude $a$, the estimated ultimate gain is
 
-## 9. Limitations and Future Work
+$$
+K_u = \frac{4d}{\pi a}
+$$
 
-- Educational prototype; not validated as a production-ready motor controller.
-- PID parameters were adjusted manually in the documented version; automatic tuning remains a potential enhancement.
-- Further work could include expanded fault handling, motor protection, and network-loss recovery.
+With the estimated ultimate period $T_u$ in seconds, the parallel PID gains are
+
+$$
+K_p = 0.6K_u, \qquad K_i = \frac{1.2K_u}{T_u}, \qquad K_d = 0.075K_uT_u
+$$
+
+These estimates provide a starting point for manual refinement. The response can change with motor load, measurement noise, and the chosen operating point.
+
+[View the controller implementation](firmware/esp32-dif/main/BTL_DLMT_main.c)
+
+</details>
+
+## Hardware design
+
+<p align="center">
+  <img src="images/motor-prototype.png" width="550" alt="Three views of the assembled test rig showing the motor, mounting frame, wiring, and electronics">
+</p>
+
+*Assembled prototype viewed from the front and sides.*
+
+The board connects the ESP32, L298N motor driver, and optical encoder. The schematic documents the electrical connections, while the board rendering shows the component layout.
+
+| Circuit schematic | PCB layout in Altium |
+| :---: | :---: |
+| [![Circuit schematic](images/Schematic.png)](images/Schematic.png) | [![PCB rendering](images/PCB%20Visualization.png)](images/PCB%20Visualization.png) |
+
+Select either image for the full-size design. The [editable Altium project](hardware/altium/) contains the design files.
+
+## Opening the project
+
+| Component | Location | How to inspect it |
+| --- | --- | --- |
+| Hardware | [hardware/altium/](hardware/altium/) | Open the project in Altium Designer to inspect the schematic and PCB. |
+| Firmware | [firmware/esp32-dif/](firmware/esp32-dif/) | Open the project root in an ESP-IDF environment. Check GPIO assignments and local Wi-Fi settings before building. |
+| Desktop app | [software/csharp-winforms/](software/csharp-winforms/) | Open the solution in Visual Studio and check the ESP32 address used by the HTTP client. |
+
+The firmware directory is named `esp32-dif` in this repository. The development framework is **ESP-IDF**. Running the complete system requires the physical motor, driver, controller, and encoder.
+
+## Limitations and next steps
+
+- **Tuning status.** The desktop client waits a fixed interval before fetching the gains. A completion flag and timeout would distinguish a finished test from a slow or failed one.
+- **Performance testing.** Repeat the same speed step under controlled loads and compare overshoot, settling time, and steady-state error for manual and auto-tuned gains.
+- **Fault handling.** Extend the prototype with explicit responses to encoder faults and communication loss.
 
 ---
 
-*Academic team project · HCMUT · 2026*
+*Computer-Based Measurement and Control · Ho Chi Minh City University of Technology (HCMUT), Vietnam · 2026*
